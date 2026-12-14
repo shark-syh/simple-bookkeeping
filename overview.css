@@ -1,0 +1,106 @@
+:root {
+  --green-deep: #0c5545;
+  --green-bright: #19856b;
+  --canvas: #f1f5f2;
+  --surface: #fff;
+  --hairline: #e7ece8;
+  --coral-strong: #d96355;
+}
+
+body { min-height: 100vh; padding: 0; background: var(--canvas); }
+.topbar { position: sticky; z-index: 3; top: 0; height: 68px; padding: 0 34px; border-bottom: 1px solid rgba(222,230,225,.78); background: rgba(251,252,251,.94); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); }
+.masthead { display: grid; width: min(100%, 1310px); height: 100%; grid-template-columns: 1fr auto 1fr; align-items: center; margin: 0 auto; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 180px; }
+.brand strong { font-size: 17px; font-weight: 680; }
+.wordmark { color: #9aa49e; font-family: Georgia, serif; font-size: 12px; }
+.brand-mark { display: flex; width: 23px; height: 23px; align-items: end; justify-content: center; gap: 2px; padding: 5px 4px; border-radius: 7px; background: var(--green-deep); }
+.brand-mark i { display: block; width: 3px; border-radius: 3px; background: #fff; }
+.brand-mark i:nth-child(1) { height: 6px; opacity: .7; }
+.brand-mark i:nth-child(2) { height: 10px; opacity: .85; }
+.brand-mark i:nth-child(3) { height: 13px; }
+.header-tabs { display: flex; height: 100%; align-items: stretch; gap: 32px; }
+.header-tabs .nav-item { position: relative; display: flex; height: 100%; align-items: center; padding: 0 2px; border: 0; border-radius: 0; background: transparent; color: #87928c; font-size: 13px; cursor: pointer; }
+.header-tabs .nav-item::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: transparent; content: ""; }
+.header-tabs .nav-item.selected { background: transparent; color: var(--green-deep); font-weight: 620; }
+.header-tabs .nav-item.selected::after { background: var(--green-deep); }
+.masthead > .icon-button { justify-self: end; }
+.masthead .icon-button:hover { background: #edf2ef; }
+.app-shell { width: min(100%, 1310px); min-height: 0; margin: 0 auto; padding: 25px 42px 56px; border-radius: 0; box-shadow: none; }
+.month-row { align-items: center; padding: 8px 0 25px; }
+.month-row h1 { margin: 0; font-size: 25px; font-weight: 650; }
+.page-date { margin-top: 5px; color: var(--muted); font-size: 12px; }
+.page-tools { display: flex; align-items: center; gap: 17px; }
+.month-controls { align-items: center; gap: 9px; }
+.month-title { min-width: 95px; justify-content: center; align-items: baseline; gap: 7px; }
+.month-title span:first-child { color: var(--muted); font-size: 12px; font-weight: 450; }
+.month-title span:last-child { color: var(--ink); font-size: 23px; font-weight: 650; }
+.month-controls .icon-button:hover { background: #e7eeea; }
+.entry-action { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; padding: 0 15px; border: 0; border-radius: 7px; background: var(--green-deep); color: white; font-size: 13px; font-weight: 600; cursor: pointer; transition: transform 150ms ease, background 150ms ease; }
+.entry-action:hover { background: #0b473a; }
+.entry-action:active { transform: scale(.97); }
+.entry-action span { font-size: 20px; font-weight: 400; line-height: 1; }
+.screen { display: grid; grid-template-areas: "summary categories" "comparison categories" "trend recent"; grid-template-columns: minmax(350px, .88fr) minmax(450px, 1.12fr); gap: 0 27px; align-items: start; }
+.screen > .summary { grid-area: summary; margin-top: 0; padding: 23px 26px 11px; border-radius: 8px 8px 0 0; background: var(--surface); }
+.screen > .comparison { grid-area: comparison; padding: 11px 26px 22px; border: 0; border-radius: 0 0 8px 8px; background: var(--surface); }
+.summary-label { color: #728079; }
+.summary-label .dot { background: var(--coral-strong); }
+.main-amount { color: #182c26; font-size: 42px; }
+.summary-foot { color: #849089; }
+.metric-value { font-size: 20px; }
+.section { min-width: 0; padding-top: 19px; }
+.screen > .section[aria-label="收支趋势"] { grid-area: trend; margin-top: 24px; padding: 22px; border-radius: 8px; background: var(--surface); }
+.screen > .section[aria-label="支出分类"] { grid-area: categories; padding-top: 7px; }
+.screen > .section[aria-label="最近账单"] { grid-area: recent; padding-top: 26px; }
+.section-heading { margin-bottom: 13px; }
+.section-heading h2 { color: #26352e; font-size: 15px; }
+.chart-wrap { padding: 14px 17px 10px; background: #f7f9f7; }
+.category-list { gap: 13px; }
+.category-item { grid-template-columns: 38px minmax(0, 1fr) auto; min-height: 48px; }
+.category-symbol { width: 36px; height: 36px; }
+.transaction-row { grid-template-columns: 38px minmax(0,1fr) auto; }
+.bottom-nav { display: none; }
+.transactions-view { display: block; max-width: 900px; }
+.transactions-view > .summary { padding: 18px 0 14px; background: transparent; }
+.transactions-view > .filter-row { margin-bottom: 18px; }
+.transactions-view .day-group { padding: 12px 0 2px; }
+.transactions-view .transaction-row { min-height: 68px; }
+
+@media (max-width: 960px) {
+  body { padding: 0; }
+  .topbar { height: 61px; padding: 0 23px; }
+  .masthead { grid-template-columns: 1fr auto; }
+  .header-tabs { display: none; }
+  .brand { min-width: auto; }
+  .app-shell { width: min(100%, 680px); min-height: calc(100dvh - 61px); padding: 14px 23px calc(93px + var(--safe-bottom)); }
+  .month-row { padding: 8px 0 18px; }
+  .month-row h1 { font-size: 22px; }
+  .page-tools { gap: 0; }
+  .entry-action { display: none; }
+  .screen { display: block; }
+  .screen > .summary { margin-top: 0; padding: 20px 21px 13px; border-radius: 8px 8px 0 0; background: var(--surface); }
+  .screen > .comparison { padding: 12px 21px 19px; border: 0; border-radius: 0 0 8px 8px; background: var(--surface); }
+  .screen > .section[aria-label="收支趋势"] { margin-top: 8px; padding: 18px; }
+  .screen > .section[aria-label="支出分类"], .screen > .section[aria-label="最近账单"] { padding-top: 25px; }
+  .bottom-nav { display: grid; }
+  .transactions-view { display: block; }
+  .transactions-view > .summary { padding: 13px 0 11px; background: transparent; }
+  .transactions-view > .filter-row { margin-bottom: 12px; }
+  .transactions-view .day-group { padding-top: 13px; }
+}
+
+@media (max-width: 420px) {
+  .topbar { padding: 0 19px; }
+  .app-shell { padding-right: 19px; padding-left: 19px; }
+  .month-row { padding-bottom: 15px; }
+  .month-title { min-width: 82px; gap: 5px; }
+  .month-title span:last-child { font-size: 22px; }
+  .month-controls { gap: 4px; }
+  .screen > .summary { padding-right: 17px; padding-left: 17px; }
+  .screen > .comparison { padding-right: 17px; padding-left: 17px; }
+  .main-amount { font-size: 38px; }
+  .screen > .section[aria-label="收支趋势"] { padding: 15px 13px 12px; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar { background: #fbfcfb; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

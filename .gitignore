@@ -1,0 +1,13 @@
+# 测试临时文件（Chrome 用户数据目录、日志等）
+.test/chrome-profile/
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini

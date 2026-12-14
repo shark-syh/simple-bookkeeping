@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f6f5" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="description" content="简洁的个人收支记录与月度分析" />
+    <title>简账 · 每月收支</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="overview.css" />
+    <link rel="stylesheet" href="trend.css" />
+  </head>
+  <body>
+    <!-- Embedded Lucide SVGs. License notices are in lucide-LICENSE.txt. -->
+    <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true" focusable="false" width="0" height="0">
+      <symbol id="icon-income" viewBox="0 0 24 24"><path d="M17 7 7 17" />
+  <path d="M17 17H7V7" /></symbol>
+      <symbol id="icon-bus-front" viewBox="0 0 24 24"><path d="M4 6 2 7" />
+  <path d="M10 6h4" />
+  <path d="m22 7-2-1" />
+  <rect width="16" height="16" x="4" y="3" rx="2" />
+  <path d="M4 11h16" />
+  <path d="M8 15h.01" />
+  <path d="M16 15h.01" />
+  <path d="M6 19v2" />
+  <path d="M18 21v-2" /></symbol>
+      <symbol id="icon-gamepad" viewBox="0 0 24 24"><line x1="6" x2="10" y1="11" y2="11" />
+  <line x1="8" x2="8" y1="9" y2="13" />
+  <line x1="15" x2="15.01" y1="12" y2="12" />
+  <line x1="18" x2="18.01" y1="10" y2="10" />
+  <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5" /></symbol>
+      <symbol id="icon-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+  <path d="M12 7v5l4 2" /></symbol>
+      <symbol id="icon-shopping-bag" viewBox="0 0 24 24"><path d="M16 10a4 4 0 0 1-8 0" />
+  <path d="M3.103 6.034h17.794" />
+  <path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z" /></symbol>
+      <symbol id="icon-utensils" viewBox="0 0 24 24"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
+  <path d="M7 2v20" />
+  <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7" /></symbol>
+    </svg>
+    <header class="topbar">
+      <div class="masthead">
+        <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>简账</strong><span class="wordmark">Folio</span></div>
+        <nav class="header-tabs" aria-label="页面"><button class="nav-item selected" data-tab="overview">收支总览</button><button class="nav-item" data-tab="transactions">账单明细</button></nav>
+        <button class="icon-button" id="settings-button" aria-label="数据与设置" title="数据与设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+      </div>
+    </header>
+    <main class="app-shell" id="app">
+      <section class="month-row" aria-label="选择月份">
+        <div><h1 id="page-heading">收支总览</h1><div class="page-date" id="today-label"></div></div>
+        <div class="page-tools"><div class="month-controls">
+          <button class="icon-button small" id="previous-month" aria-label="上个月" title="上个月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 17-5-5 5-5"/></svg></button>
+          <span class="month-title"><span id="year-name"></span><span id="month-name"></span></span>
+          <button class="icon-button small" id="next-month" aria-label="下个月" title="下个月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
+        </div><button id="desktop-add" class="entry-action"><span aria-hidden="true">＋</span> 记一笔</button></div>
+      </section>
+
+      <div id="screen" class="screen" aria-live="polite"></div>
+
+      <nav class="bottom-nav" aria-label="主要导航">
+        <button class="nav-item selected" data-tab="overview" aria-label="总览"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span><span>总览</span></button>
+        <button class="add-button" id="add-button" aria-label="记一笔" title="记一笔"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="nav-item" data-tab="transactions" aria-label="账单"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12a1 1 0 0 1 1 1v16l-3-1.8-3 1.8-3-1.8-3 1.8v-16a1 1 0 0 1 1-1Z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg></span><span>账单</span></button>
+      </nav>
+    </main>
+
+    <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+    <section class="sheet" id="entry-sheet" aria-labelledby="sheet-title" aria-modal="true" role="dialog" hidden>
+      <div class="sheet-handle"></div>
+      <div class="sheet-heading"><h2 id="sheet-title">记一笔</h2><button class="icon-button small" id="close-sheet" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <form id="entry-form">
+        <div class="type-switch" role="group" aria-label="账单类型">
+          <button type="button" class="type-option active expense" data-type="expense">支出</button>
+          <button type="button" class="type-option income" data-type="income">收入</button>
+        </div>
+        <label class="amount-field"><span>金额</span><span class="amount-input-wrap"><span>￥</span><input id="amount-input" name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required /></span></label>
+        <fieldset class="category-field"><legend>分类</legend><div id="category-options" class="category-options"></div></fieldset>
+        <label class="form-row"><span>日期</span><input id="date-input" name="date" type="date" required /></label>
+        <label class="form-row"><span>备注</span><input id="note-input" name="note" type="text" maxlength="40" placeholder="添加备注" /></label>
+        <button class="save-button" type="submit">保存账单</button>
+      </form>
+    </section>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>
