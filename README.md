@@ -20,13 +20,19 @@
 
 ![桌面端总览](.test/shots/desktop-overview.png)
 
-P60 406×915 总览：
+手机端：
 
-![P60 总览](.test/shots/p60-overview.png)
-
-P60 记账面板：
-
-![P60 记账面板](.test/shots/p60-entry-sheet.png)
+<table>
+  <thead>
+    <tr><th align="center">总览</th><th align="center">记账面板</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><a href=".test/shots/p60-overview.png"><img src=".test/shots/p60-overview.png" width="160" alt="手机端总览"></a></td>
+      <td align="center"><a href=".test/shots/p60-entry-sheet.png"><img src=".test/shots/p60-entry-sheet.png" width="160" alt="手机端记账面板"></a></td>
+    </tr>
+  </tbody>
+</table>
 
 ## 运行
 
@@ -44,7 +50,7 @@ node .test/server.mjs . 8765
 
 ## 端到端检查
 
-`.test/cdp-test.mjs` 使用 Chrome DevTools Protocol 驱动 Chrome，覆盖记账、数字键盘、快捷入口、筛选、删除撤销、趋势图、导出与导入、存储恢复、Service Worker、响应式布局和 P60 视口，共 86 项检查。
+`.test/cdp-test.mjs` 使用 Chrome DevTools Protocol 驱动 Chrome，覆盖记账、数字键盘、快捷入口、筛选、删除撤销、趋势图、导出与导入、存储恢复、Service Worker、响应式布局和 406×915、360×800 手机视口，共 86 项检查。
 
 先启动本地服务器，再打开启用远程调试的 Chrome：
 
@@ -70,7 +76,7 @@ node .test/cdp-test.mjs 9223 http://localhost:8765/
 
 ## 安卓安装包
 
-[下载简账 2.0 Android APK](简账-v2.0.0.apk)，支持 Android 6.0 及以上版本。包名为 `com.jianzhang.app`，版本代码为 4。安装包使用与 v1.1.1 相同的签名，可直接覆盖升级并保留应用数据。旧版 [简账-v1.1.1.apk](简账-v1.1.1.apk) 作为历史版本保留。
+[下载简账 2.0 Android APK](简账-v2.0.0.apk)，支持 Android 6.0 及以上版本。包名为 `com.jianzhang.app`，版本代码为 4。安装包使用与 v1.1.1 相同的签名，可直接覆盖升级并保留应用数据。
 
 APK 由 Capacitor 7 工程构建，使用 JDK 21、Android SDK 35 和 Gradle 8.11.1。仓库只包含网页源码与发布 APK，没有纳入 Android 工程和私有签名密钥。自行构建时需要准备 Capacitor Android 工程与对应的发布密钥。
 
