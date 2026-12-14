@@ -1,4 +1,4 @@
-const CACHE_NAME = "jianzhang-v4";
+const CACHE_NAME = "jianzhang-v5";
 const assets = ["./", "index.html", "styles.css", "overview.css", "trend.css", "app.js", "manifest.webmanifest", "icon.svg"]
   .map(path => new URL(path, self.registration.scope).href);
 

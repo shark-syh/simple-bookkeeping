@@ -1,3 +1,4 @@
+const APP_VERSION = "2.0.0";
 const STORAGE_KEY = "jianzhang-ledger-v1";
 const MIRROR_KEY = "ledger-mirror";
 const today = new Date();
@@ -17,6 +18,12 @@ let selectedCategory = expenseCategories[0];
 let toastTimeout;
 let undoRecord = null;
 let sheetTrigger = null;
+let amountRaw = "";
+let closeSheetTimeout;
+let textPanelTitle = "";
+let exportTextValue = "";
+let exportFilename = "";
+let exportMime = "text/plain;charset=utf-8";
 
 function monthKey(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`; }
 function dateKey(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
@@ -158,34 +165,53 @@ function updateMonthHeader() {
   document.querySelector("#year-name").textContent = String(monthDate.getFullYear());
   document.querySelector("#page-heading").textContent = activeTab === "overview" ? "收支总览" : "账单明细";
   document.querySelector("#next-month").disabled = monthKey(monthDate) >= monthKey(today);
-  document.querySelector("#next-month").style.opacity = monthKey(monthDate) >= monthKey(today) ? ".35" : "1";
+  document.querySelectorAll(".nav-item[data-tab]").forEach(button => {
+    const selected = button.dataset.tab === activeTab;
+    button.classList.toggle("selected", selected);
+    if (selected) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
 }
 function setTab(tab) {
+  if (activeTab === tab) return;
+  const previousTab = activeTab;
   activeTab = tab;
   window.scrollTo(0, 0);
-  document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("selected", button.dataset.tab === tab));
-  render();
+  document.querySelectorAll(".nav-item[data-tab]").forEach(button => {
+    const selected = button.dataset.tab === tab;
+    button.classList.toggle("selected", selected);
+    if (selected) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  render({ animate: true, direction: previousTab === "overview" ? "forward" : "back" });
 }
-function render() {
+
+function render(options = {}) {
   updateMonthHeader();
   screen.classList.toggle("transactions-view", activeTab === "transactions");
   screen.innerHTML = activeTab === "overview" ? renderOverview() : renderTransactions();
-  screen.style.animation = "none";
-  requestAnimationFrame(() => { screen.style.animation = ""; });
+  screen.removeAttribute("data-anim");
+  if (options.animate) {
+    screen.dataset.anim = options.direction ?? "forward";
+    window.setTimeout(() => screen.removeAttribute("data-anim"), 280);
+  }
+
   screen.querySelectorAll("[data-month]").forEach(button => button.addEventListener("click", () => {
     const [year, month] = button.dataset.month.split("-").map(Number);
     monthDate.setFullYear(year, month - 1, 1);
-    activeTab = "overview";
-    setTab("overview");
+    if (activeTab !== "overview") setTab("overview");
+    else render();
   }));
   screen.querySelectorAll("[data-delete]").forEach(button => button.addEventListener("click", () => deleteRecord(button.dataset.delete)));
   screen.querySelectorAll("[data-filter]").forEach(button => button.addEventListener("click", () => { activeFilter = button.dataset.filter; render(); }));
   screen.querySelectorAll("[data-show-transactions]").forEach(button => button.addEventListener("click", () => { activeFilter = "all"; setTab("transactions"); }));
-  screen.querySelectorAll("[data-add]").forEach(button => button.addEventListener("click", openEntrySheet));
+  screen.querySelectorAll("[data-add]").forEach(button => button.addEventListener("click", () => openEntrySheet("expense")));
+  screen.querySelectorAll("[data-add-type]").forEach(button => button.addEventListener("click", () => openEntrySheet(button.dataset.addType)));
   screen.querySelectorAll("[data-category-filter]").forEach(button => button.addEventListener("click", () => {
     activeFilter = button.dataset.categoryFilter;
     setTab("transactions");
   }));
+  bindSwipeRows();
 }
 
 function renderOverview() {
@@ -197,22 +223,49 @@ function renderOverview() {
   const priorExpense = totalFor(priorRecords, "expense");
   const difference = priorExpense ? (expense - priorExpense) / priorExpense * 100 : null;
   const hasSample = records.some(item => item.sample);
-  const chart = renderChart(monthDate);
   const categoryTotals = categoriesSummary(records.filter(item => item.type === "expense"));
   const latest = byDateDescending(records).slice(0, 5);
+  const delta = difference === null
+    ? `<span class="delta neutral">上月无记录</span>`
+    : `<span class="delta ${difference < 0 ? "down" : difference === 0 ? "neutral" : "up"}">${difference > 0 ? "↑" : difference < 0 ? "↓" : "－"} ${Math.abs(difference).toFixed(1)}%</span>`;
+  const foot = expense === 0
+    ? "还没有支出记录"
+    : difference === null
+      ? "上月无支出记录"
+      : `${difference > 0 ? "较上月增加" : difference < 0 ? "较上月减少" : "与上月持平"} ${Math.abs(difference).toFixed(1)}%`;
+  const chart = renderChart(monthDate);
+
   return `
     <section class="summary" aria-label="月度收支">
-      <div class="summary-label"><span class="dot"></span>本月支出${hasSample ? '<span class="demo-flag">含示例</span>' : ""}</div>
+      <div class="summary-top">
+        <div class="summary-label"><span class="dot"></span>本月支出${hasSample ? '<span class="demo-flag">含示例</span>' : ""}</div>
+        ${delta}
+      </div>
       <div class="main-amount">${money(expense)}</div>
-      <div class="summary-foot">${expense === 0 ? "还没有支出记录" : difference === null ? "上月无支出记录" : `${difference > 0 ? "较上月增加" : difference < 0 ? "较上月减少" : "与上月持平"} ${Math.abs(difference).toFixed(1)}%`}</div>
-    </section>
-    <section class="comparison" aria-label="收入与结余">
-      <div class="comparison-cell"><div class="metric-label"><span class="dot income-dot"></span>本月收入</div><div class="metric-value" style="color:var(--mint)">${money(income)}</div></div>
-      <div class="comparison-cell"><div class="metric-label"><span class="dot balance-dot"></span>本月结余</div><div class="metric-value">${money(balance)}</div></div>
+      <div class="summary-foot">${foot}</div>
+      <div class="quick-actions">
+        <button type="button" data-add-type="expense"><span aria-hidden="true">＋</span>记支出</button>
+        <button type="button" data-add-type="income"><span aria-hidden="true">＋</span>记收入</button>
+      </div>
+      <div class="comparison" aria-label="收入与结余">
+        <div class="comparison-cell"><div class="metric-label"><span class="dot income-dot"></span>本月收入</div><div class="metric-value">${money(income)}</div></div>
+        <div class="comparison-cell"><div class="metric-label"><span class="dot balance-dot"></span>本月结余</div><div class="metric-value">${money(balance)}</div></div>
+      </div>
     </section>
     <section class="section" aria-label="支出分类">
       <div class="section-heading"><h2>钱花在哪</h2><span class="section-action">支出占比</span></div>
-      <div class="category-list">${categoryTotals.map(([name, amount, count]) => `<button type="button" class="category-item ${categoryTones[name]}" data-category-filter="${name}" aria-label="查看${name}账单，共${count}笔，${formatMoney(amount)}元"><span class="category-symbol ${categoryTones[name]}">${categoryIcon(name)}</span><span class="category-info"><span class="category-topline"><span class="category-name">${name}</span><span class="category-count">${expense ? `${Number((amount / expense * 100).toFixed(1))}% · ${count} 笔` : "0% · 0 笔"}</span></span><span class="category-track"><span class="category-progress" style="width:${expense ? amount / expense * 100 : 0}%"></span></span></span><span class="category-value">￥${formatMoney(amount)}</span></button>`).join("")}</div>
+      <div class="category-list">${categoryTotals.map(([name, amount, count], index) => {
+        const percent = expense ? amount / expense * 100 : 0;
+        const percentLabel = expense ? `${Number(percent.toFixed(1))}%` : "0%";
+        return `<button type="button" class="category-item ${categoryTones[name]}" data-category-filter="${name}" aria-label="查看${name}账单，共${count}笔，${formatMoney(amount)}元">
+          <span class="category-symbol ${categoryTones[name]}">${categoryIcon(name)}</span>
+          <span class="category-info">
+            <span class="category-topline"><span class="category-name">${name}</span><span class="category-count">${percentLabel} · ${count}笔</span></span>
+            <span class="category-value">￥${formatMoney(amount)}</span>
+            <span class="category-track"><span class="category-progress" style="--progress:${percent}%; --progress-delay:${index * 60}ms"></span></span>
+          </span>
+        </button>`;
+      }).join("")}</div>
     </section>
     <section class="section" aria-label="收支趋势">
       <div class="section-heading"><h2>收支趋势</h2><span class="section-action">近 6 个月</span></div>
@@ -223,6 +276,23 @@ function renderOverview() {
       <div class="section-heading"><h2>最近账单</h2><button class="section-action" data-show-transactions>查看全部　›</button></div>
       ${latest.length ? `<div class="recent-list">${latest.map(item => transactionMarkup(item, false)).join("")}</div>` : emptyState("暂无账单", "记一笔，开始整理你的收支。")}
     </section>`;
+}
+
+function smoothPath(points) {
+  if (points.length < 2) return "";
+  let path = `M ${points[0].x} ${points[0].y}`;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const first = points[index];
+    const second = points[index + 1];
+    const previous = points[index - 1] ?? first;
+    const next = points[index + 2] ?? second;
+    const cp1x = first.x + (second.x - previous.x) / 6;
+    const cp1y = first.y + (second.y - previous.y) / 6;
+    const cp2x = second.x - (next.x - first.x) / 6;
+    const cp2y = second.y - (next.y - first.y) / 6;
+    path += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${second.x} ${second.y}`;
+  }
+  return path;
 }
 
 function renderChart(selectedMonth) {
@@ -244,23 +314,20 @@ function renderChart(selectedMonth) {
   const ceiling = niceStep * 2;
   const axisFormatter = new Intl.NumberFormat("zh-CN", { notation: ceiling >= 10000 ? "compact" : "standard", maximumFractionDigits: 2 });
   const axisValue = value => value > 0 ? `+${axisFormatter.format(value)}` : value < 0 ? `−${axisFormatter.format(Math.abs(value))}` : "0";
-  const ticks = Array.from({ length: 5 }, (_, index) => {
-    const value = ceiling - niceStep * index;
-    const position = index * 25;
-    return { value, position };
-  });
+  const ticks = Array.from({ length: 5 }, (_, index) => ({ value: ceiling - niceStep * index, position: index * 25 }));
   const labels = ticks.map(tick => `<span class="trend-y-label" style="--tick-position:${tick.position}%">${axisValue(tick.value)}</span>`).join("");
   const lines = ticks.map(tick => `<i class="trend-gridline${tick.value === 0 ? " zero" : ""}" style="--tick-position:${tick.position}%" aria-hidden="true"></i>`).join("");
-  const x = index => (index + .5) / 6 * 100;
-  const y = amount => (ceiling - amount) / (2 * ceiling) * 100;
-  const polyline = values.map((row, index) => `${x(index)},${y(row.balance)}`).join(" ");
+  const points = values.map((row, index) => ({ x: (index + .5) * 100, y: (ceiling - row.balance) / (2 * ceiling) * 1000 }));
+  const linePath = smoothPath(points);
+  const areaPath = `${linePath} L ${points.at(-1).x} 500 L ${points[0].x} 500 Z`;
+  const pointPercent = row => (ceiling - row.balance) / (2 * ceiling) * 100;
   const months = values.map((row, index) => {
     const selected = monthKey(row.date) === monthKey(selectedMonth);
     const tone = row.balance < 0 ? "negative" : "positive";
     const balanceLabel = row.balance > 0 ? `+${money(row.balance)}` : money(row.balance);
-    return `<button class="trend-month" data-month="${monthKey(row.date)}" aria-pressed="${selected}" aria-label="${row.date.getFullYear()}年${monthLabel(row.date)}，月结余 ${balanceLabel}"><span class="trend-points" aria-hidden="true"><i class="trend-point balance-${tone}" style="--point-y:${y(row.balance)}%; --trend-delay:${index * 45}ms"></i></span><span class="trend-month-label">${row.date.getMonth() + 1}月</span><span class="trend-tooltip"><strong>${row.date.getFullYear()}年${monthLabel(row.date)}</strong><span><i class="trend-swatch balance"></i>月结余<b>${balanceLabel}</b></span></span></button>`;
+    return `<button class="trend-month" data-month="${monthKey(row.date)}" aria-pressed="${selected}" aria-label="${row.date.getFullYear()}年${monthLabel(row.date)}，月结余 ${balanceLabel}"><span class="trend-points" aria-hidden="true"><i class="trend-point balance-${tone}" style="--point-y:${pointPercent(row)}%; --trend-delay:${index * 45}ms"></i></span><span class="trend-month-label">${row.date.getMonth() + 1}月</span><span class="trend-tooltip"><strong>${row.date.getFullYear()}年${monthLabel(row.date)}</strong><span><i class="trend-swatch balance"></i>月结余<b>${balanceLabel}</b></span></span></button>`;
   }).join("");
-  return `<div class="trend-chart" role="group" aria-label="近六个月月结余趋势，正数表示收入高于支出，负数表示支出高于收入"><div class="trend-y-axis" aria-hidden="true">${labels}</div><div class="trend-plot"><div class="trend-grid">${lines}</div><svg class="trend-lines" viewBox="0 0 600 1000" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="trend-balance-gradient" x1="0" y1="0" x2="0" y2="1000" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#168b70"></stop><stop offset=".499" stop-color="#168b70"></stop><stop offset=".501" stop-color="#d7824c"></stop><stop offset="1" stop-color="#d7824c"></stop></linearGradient></defs><polyline class="trend-line balance" pathLength="1" points="${polyline}"></polyline></svg><div class="trend-months">${months}</div></div></div>`;
+  return `<div class="trend-chart" role="group" aria-label="近六个月月结余趋势，正数表示收入高于支出，负数表示支出高于收入"><div class="trend-y-axis" aria-hidden="true">${labels}</div><div class="trend-plot"><div class="trend-grid">${lines}</div><svg class="trend-lines" viewBox="0 0 600 1000" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="trend-area-gradient" x1="0" y1="0" x2="0" y2="1000" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#168b70" stop-opacity=".18"></stop><stop offset="1" stop-color="#168b70" stop-opacity="0"></stop></linearGradient></defs><path class="trend-area" d="${areaPath}" fill="url(#trend-area-gradient)"></path><path class="trend-line balance" data-points="6" pathLength="1" d="${linePath}"></path></svg><div class="trend-months">${months}</div></div></div>`;
 }
 
 function categoriesSummary(records) {
@@ -280,8 +347,9 @@ function categoriesSummary(records) {
 function transactionMarkup(item, deletable = true) {
   const sign = item.type === "income" ? "+" : "−";
   const category = item.type === "income" ? "收入" : item.category;
+  const tone = item.type === "income" ? "income" : categoryTones[category] ?? "";
   const note = item.note ? `${escapeHtml(item.note)} · ` : "";
-  return `<div class="transaction-row"><div class="transaction-symbol ${item.type}">${categoryIcon(category)}</div><div class="transaction-copy"><div class="transaction-name">${escapeHtml(category)}</div><div class="transaction-note">${note}${item.date.slice(5)}</div></div><div class="transaction-trailing"><div class="transaction-amount ${item.type}">${sign}￥${formatMoney(item.amount)}</div>${deletable ? `<button class="delete-button" data-delete="${escapeHtml(item.id)}" aria-label="删除${escapeHtml(category)}账单" title="删除账单">×</button>` : ""}</div></div>`;
+  return `<div class="transaction-row"><div class="transaction-content"><div class="transaction-symbol ${tone}">${categoryIcon(category)}</div><div class="transaction-copy"><div class="transaction-name">${escapeHtml(category)}</div><div class="transaction-note">${note}${item.date.slice(5)}</div></div><div class="transaction-trailing"><div class="transaction-amount ${item.type}">${sign}￥${formatMoney(item.amount)}</div></div></div>${deletable ? `<button type="button" class="delete-button" data-delete="${escapeHtml(item.id)}" aria-label="删除${escapeHtml(category)}账单" title="删除账单"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-trash"></use></svg></button>` : ""}</div>`;
 }
 function renderTransactions() {
   const all = byDateDescending(monthRecords(monthDate));
@@ -291,10 +359,46 @@ function renderTransactions() {
   const groupMarkup = [...groups.entries()].map(([date, items]) => {
     const inTotal = totalFor(items, "income");
     const outTotal = totalFor(items, "expense");
-    const summary = [outTotal ? `支出 ￥${formatMoney(outTotal)}` : "", inTotal ? `收入 ￥${formatMoney(inTotal)}` : ""].filter(Boolean).join("　");
+    const summary = [outTotal ? `支出 ￥${formatMoney(outTotal)}` : "", inTotal ? `收入 ￥${formatMoney(inTotal)}` : ""].filter(Boolean).join("　·　");
     return `<section class="day-group"><div class="day-heading"><span>${prettyDate(date)}</span><span class="day-total">${summary}</span></div><div class="recent-list">${items.map(item => transactionMarkup(item)).join("")}</div></section>`;
   }).join("");
-  return `<section class="summary" style="padding-bottom:12px"><div class="summary-label">${monthLabel(monthDate)}账单</div><div class="main-amount" style="font-size:30px">${filtered.length}<span style="margin-left:7px;font-size:15px;font-weight:500;color:var(--muted)">笔记录</span></div></section><div class="filter-row" role="group" aria-label="筛选账单"><button class="filter-chip ${activeFilter === "all" ? "active" : ""}" data-filter="all">全部</button>${expenseCategories.map(category => `<button class="filter-chip ${activeFilter === category ? "active" : ""}" data-filter="${category}">${category}</button>`).join("")}<button class="filter-chip ${activeFilter === "income" ? "active" : ""}" data-filter="income">收入</button></div>${groupMarkup || emptyState("这个月还没有账单", "记一笔，开始本月记录。", true)}`;
+  const expense = totalFor(filtered, "expense");
+  const income = totalFor(filtered, "income");
+  return `<section class="summary" aria-label="本月账单"><div class="summary-label">${monthLabel(monthDate)}账单</div><div class="main-amount">${filtered.length}<span>笔记录</span></div><div class="summary-foot">支出 ￥${formatMoney(expense)}　·　收入 ￥${formatMoney(income)}</div></section><div class="filter-row" role="group" aria-label="筛选账单"><button class="filter-chip ${activeFilter === "all" ? "active" : ""}" data-filter="all">全部</button>${expenseCategories.map(category => `<button class="filter-chip ${activeFilter === category ? "active" : ""}" data-filter="${category}">${category}</button>`).join("")}<button class="filter-chip ${activeFilter === "income" ? "active" : ""}" data-filter="income">收入</button></div>${groupMarkup || emptyState("这个月还没有账单", "记一笔，开始本月记录。", true)}`;
+}
+
+function bindSwipeRows() {
+  let gesture = null;
+  screen.querySelectorAll(".transaction-row").forEach(row => {
+    row.addEventListener("pointerdown", event => {
+      if (event.target.closest(".delete-button")) return;
+      gesture = { row, startX: event.clientX, startY: event.clientY, horizontal: false };
+    });
+    row.addEventListener("pointermove", event => {
+      if (!gesture || gesture.row !== row) return;
+      const dx = event.clientX - gesture.startX;
+      const dy = event.clientY - gesture.startY;
+      if (!gesture.horizontal && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) gesture.horizontal = true;
+      if (!gesture.horizontal) return;
+      row.style.setProperty("--row-offset", `${Math.max(-72, Math.min(0, dx))}px`);
+    });
+    const finish = event => {
+      if (!gesture || gesture.row !== row) return;
+      if (gesture.horizontal) {
+        const dx = event.clientX - gesture.startX;
+        if (dx < -48) {
+          screen.querySelectorAll(".transaction-row.revealed").forEach(openRow => openRow.classList.remove("revealed"));
+          row.classList.add("revealed");
+        } else {
+          row.classList.remove("revealed");
+        }
+        row.style.removeProperty("--row-offset");
+      }
+      gesture = null;
+    };
+    row.addEventListener("pointerup", finish);
+    row.addEventListener("pointercancel", finish);
+  });
 }
 function emptyState(title, copy, withAction = false) {
   return `<div class="empty-state"><div class="empty-icon">＋</div><p>${escapeHtml(title)}<br>${escapeHtml(copy)}</p>${withAction ? `<button data-add>记一笔</button>` : ""}</div>`;
@@ -302,66 +406,117 @@ function emptyState(title, copy, withAction = false) {
 function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
 
 let sheetOpenFrame = 0;
+function showPanel(name) {
+  const panels = {
+    entry: document.querySelector("#entry-panel"),
+    settings: document.querySelector("#settings-panel"),
+    text: document.querySelector("#text-panel")
+  };
+  Object.entries(panels).forEach(([panelName, node]) => { node.hidden = panelName !== name; });
+  document.querySelector("#sheet-title").textContent = name === "settings" ? "数据与设置" : name === "text" ? textPanelTitle : "记一笔";
+}
+
 function openSheet() {
   const sheet = document.querySelector("#entry-sheet");
   const backdrop = document.querySelector("#sheet-backdrop");
-  sheetTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (sheet.hidden) sheetTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  clearTimeout(closeSheetTimeout);
   sheet.hidden = false;
   backdrop.hidden = false;
+  document.body.classList.add("sheet-open");
   cancelAnimationFrame(sheetOpenFrame);
   sheetOpenFrame = requestAnimationFrame(() => { backdrop.classList.add("visible"); sheet.classList.add("open"); });
   document.body.style.overflow = "hidden";
 }
+
 function closeSheet() {
   cancelAnimationFrame(sheetOpenFrame);
   const sheet = document.querySelector("#entry-sheet");
   const backdrop = document.querySelector("#sheet-backdrop");
-  sheet.classList.remove("open");
+  sheet.classList.remove("open", "dragging");
+  sheet.style.removeProperty("transform");
   backdrop.classList.remove("visible");
+  document.body.classList.remove("sheet-open");
   document.body.style.overflow = "";
-  window.setTimeout(() => {
-    if (!sheet.classList.contains("open")) {
-      sheet.hidden = true;
-      backdrop.hidden = true;
-      sheetTrigger?.focus({ preventScroll: true });
-      sheetTrigger = null;
-    }
-  }, 370);
+  closeSheetTimeout = window.setTimeout(() => {
+    if (sheet.classList.contains("open")) return;
+    sheet.hidden = true;
+    backdrop.hidden = true;
+    showPanel("entry");
+    resetEntryForm();
+    sheetTrigger?.focus({ preventScroll: true });
+    sheetTrigger = null;
+  }, 430);
 }
-function openEntrySheet() {
+
+function openEntrySheet(type = "expense") {
+  showPanel("entry");
   activeType = "expense";
   selectedCategory = expenseCategories[0];
-  if (!document.querySelector("#amount-input")) resetEntryForm();
+  amountRaw = "";
   document.querySelector("#entry-form").reset();
   document.querySelector("#date-input").value = defaultEntryDate();
   document.querySelector("#amount-input").value = "";
-  setEntryType("expense");
+  setEntryType(type);
+  updateSaveState();
   openSheet();
   window.setTimeout(() => document.querySelector("#entry-sheet.open #amount-input")?.focus({ preventScroll: true }), 200);
 }
+
 function setEntryType(type) {
-  activeType = type;
-  const sheet = document.querySelector("#entry-sheet");
-  sheet.querySelectorAll(".type-option").forEach(button => button.classList.toggle("active", button.dataset.type === type));
-  const isExpense = type === "expense";
-  const entryCategories = isExpense ? expenseCategories : [];
-  if (isExpense && !entryCategories.includes(selectedCategory)) selectedCategory = entryCategories[0];
+  activeType = type === "income" ? "income" : "expense";
+  const isExpense = activeType === "expense";
+  const typeSwitch = document.querySelector(".type-switch");
+  typeSwitch.dataset.type = activeType;
+  typeSwitch.querySelectorAll(".type-option").forEach(button => {
+    const selected = button.dataset.type === activeType;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+  if (isExpense && !expenseCategories.includes(selectedCategory)) selectedCategory = expenseCategories[0];
   if (!isExpense) selectedCategory = "";
   document.querySelector(".category-field").hidden = !isExpense;
-  document.querySelector('input[name="date"]').closest(".form-row").hidden = !isExpense;
-  document.querySelector('input[name="date"]').disabled = !isExpense;
-  document.querySelector('input[name="note"]').closest(".form-row").hidden = !isExpense;
-  document.querySelector("#category-options").innerHTML = entryCategories.map(category => `<button type="button" class="category-option ${category === selectedCategory ? "selected" : ""}" data-category="${category}" aria-label="${category}" aria-pressed="${category === selectedCategory}"><span class="category-option-mark">${categoryIcon(category)}</span></button>`).join("");
-  document.querySelectorAll(".category-option").forEach(button => button.addEventListener("click", () => {
-    selectedCategory = button.dataset.category;
-    document.querySelectorAll(".category-option").forEach(option => { const selected = option === button; option.classList.toggle("selected", selected); option.setAttribute("aria-pressed", String(selected)); });
-  }));
+  document.querySelector("#category-options").innerHTML = (isExpense ? expenseCategories : []).map(category => `<button type="button" class="category-option ${category === selectedCategory ? "selected" : ""}" data-category="${category}" aria-label="${category}" aria-pressed="${category === selectedCategory}"><span class="category-option-mark">${categoryIcon(category)}</span><span>${category}</span></button>`).join("");
 }
+
+function sanitizeAmount(value) {
+  const cleaned = value.replace(/[^\d.]/g, "");
+  const dot = cleaned.indexOf(".");
+  const integer = (dot < 0 ? cleaned : cleaned.slice(0, dot)).slice(0, 7);
+  const decimals = dot < 0 ? "" : cleaned.slice(dot + 1).replace(/\./g, "").slice(0, 2);
+  if (dot < 0) return integer;
+  return `${integer || "0"}.${decimals}`;
+}
+
+function updateSaveState() {
+  const amount = Number(document.querySelector("#amount-input").value);
+  document.querySelector(".save-button").classList.toggle("is-empty", !Number.isFinite(amount) || amount <= 0);
+}
+
+function pressKey(key) {
+  if (key === "back") amountRaw = amountRaw.slice(0, -1);
+  else if (key === ".") {
+    if (!amountRaw.includes(".")) amountRaw = amountRaw ? `${amountRaw}.` : "0.";
+  } else {
+    amountRaw = sanitizeAmount(amountRaw === "0" ? key : `${amountRaw}${key}`);
+  }
+  const input = document.querySelector("#amount-input");
+  input.value = amountRaw;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  updateSaveState();
+  try { navigator.vibrate?.(6); } catch {}
+}
+
 function addRecord(formData) {
   const amount = Number(formData.get("amount"));
-  const date = activeType === "income" ? defaultEntryDate() : String(formData.get("date"));
-  if (!Number.isFinite(amount) || amount <= 0 || !date) return;
-  const record = { id: uid(), type: activeType, amount: Math.round(amount * 100) / 100, category: activeType === "income" ? "" : selectedCategory, date, note: activeType === "income" ? "" : String(formData.get("note") ?? "").trim(), createdAt: new Date().toISOString() };
+  const date = String(formData.get("date") || defaultEntryDate());
+  if (!Number.isFinite(amount) || amount <= 0 || !date) {
+    const button = document.querySelector(".save-button");
+    button.classList.remove("shake");
+    requestAnimationFrame(() => button.classList.add("shake"));
+    return;
+  }
+  const record = { id: uid(), type: activeType, amount: Math.round(amount * 100) / 100, category: activeType === "income" ? "" : selectedCategory, date, note: String(formData.get("note") ?? "").trim(), createdAt: new Date().toISOString() };
   if (!saveLedger([record, ...ledger])) return;
   monthDate.setFullYear(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, 1);
   closeSheet();
@@ -388,33 +543,43 @@ function showToast(message, duration = 1900, onUndo = null) {
   toastTimeout = window.setTimeout(() => { toast.classList.remove("show"); toast.onclick = null; undoRecord = null; }, duration);
 }
 function openSettings() {
-  document.querySelector("#sheet-title").textContent = "数据与设置";
+  showPanel("settings");
+  document.querySelector(".settings-about span:first-child").textContent = `简账 ${APP_VERSION}`;
   const usage = storageUsage();
   const quotaWarn = usage > 4.5 * 1024 * 1024 ? " 已接近存储上限，建议先导出完整备份。" : "";
-  document.querySelector("#entry-form").innerHTML = `<div class="settings-content"><p class="settings-copy">账单保存在本机（配额约 5 MB，当前已用 ${humanBytes(usage)}）。${quotaWarn}另有自动本地备份：浏览器数据被意外清除时，重新打开可自动恢复。</p><button type="button" class="settings-action" id="export-backup">导出完整备份 (JSON)</button><button type="button" class="settings-action" id="import-backup">导入备份</button><button type="button" class="settings-action" id="export-data">导出账单 CSV</button><button type="button" class="settings-action" id="clear-sample">清除示例账单</button><button type="button" class="settings-action danger" id="clear-all">删除全部账单</button></div>`;
+  document.querySelector(".settings-copy").textContent = `账单保存在本机（配额约 5 MB，当前已用 ${humanBytes(usage)}）。${quotaWarn}另有自动本地备份：浏览器数据被意外清除时，重新打开可自动恢复。`;
   openSheet();
-  document.querySelector("#export-backup").addEventListener("click", exportBackup);
-  document.querySelector("#import-backup").addEventListener("click", openImport);
-  document.querySelector("#export-data").addEventListener("click", exportCsv);
-  document.querySelector("#clear-sample").addEventListener("click", () => {
-    if (!saveLedger(ledger.filter(item => !item.sample))) return;
-    resetEntryForm(); render(); closeSheet(); showToast("示例账单已清除");
-  });
-  document.querySelector("#clear-all").addEventListener("click", () => {
-    if (!window.confirm("删除此设备上的全部账单？此操作无法撤销。")) return;
-    if (!saveLedger([])) return;
-    resetEntryForm(); render(); closeSheet(); showToast("账单已全部删除");
-  });
 }
+
 function resetEntryForm() {
-  document.querySelector("#sheet-title").textContent = "记一笔";
-  document.querySelector("#entry-form").innerHTML = `<div class="type-switch" role="group" aria-label="账单类型"><button type="button" class="type-option active expense" data-type="expense">支出</button><button type="button" class="type-option income" data-type="income">收入</button></div><label class="amount-field"><span>金额</span><span class="amount-input-wrap"><span>￥</span><input id="amount-input" name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required /></span></label><fieldset class="category-field"><legend>分类</legend><div id="category-options" class="category-options"></div></fieldset><label class="form-row"><span>日期</span><input id="date-input" name="date" type="date" required /></label><label class="form-row"><span>备注</span><input id="note-input" name="note" type="text" maxlength="40" placeholder="添加备注" /></label><button class="save-button" type="submit">保存账单</button>`;
-  bindEntryForm();
-}
-function bindEntryForm() {
-  document.querySelectorAll(".type-option").forEach(button => button.addEventListener("click", () => setEntryType(button.dataset.type)));
-  setEntryType(activeType);
+  document.querySelector("#entry-form").reset();
   document.querySelector("#date-input").value = defaultEntryDate();
+  document.querySelector("#amount-input").value = "";
+  document.querySelector("#note-input").value = "";
+  amountRaw = "";
+  selectedCategory = expenseCategories[0];
+  setEntryType("expense");
+  updateSaveState();
+}
+
+function bindEntryForm() {
+  document.querySelector("#entry-form").addEventListener("submit", event => { event.preventDefault(); addRecord(new FormData(event.currentTarget)); });
+  document.querySelector("#entry-form").addEventListener("click", event => {
+    const typeButton = event.target.closest(".type-option");
+    if (typeButton) { setEntryType(typeButton.dataset.type); return; }
+    const categoryButton = event.target.closest(".category-option");
+    if (categoryButton) {
+      selectedCategory = categoryButton.dataset.category;
+      document.querySelectorAll(".category-option").forEach(option => {
+        const selected = option === categoryButton;
+        option.classList.toggle("selected", selected);
+        option.setAttribute("aria-pressed", String(selected));
+      });
+      return;
+    }
+    const keypadButton = event.target.closest("[data-key]");
+    if (keypadButton) pressKey(keypadButton.dataset.key);
+  });
 }
 function defaultEntryDate() {
   const lastDay = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0).getDate();
@@ -448,39 +613,31 @@ function parseBackup(text) {
   return { records: valid, skipped: records.length - valid.length };
 }
 function openTextView(title, text, filename, mime) {
-  document.querySelector("#sheet-title").textContent = title;
-  document.querySelector("#entry-form").innerHTML = `<div class="export-content"><textarea class="export-textarea" readonly aria-label="导出内容"></textarea><div class="export-actions"><button type="button" class="settings-action" id="copy-text">复制全部</button><button type="button" class="settings-action" id="download-text">下载文件</button></div></div>`;
-  document.querySelector(".export-textarea").value = text;
+  textPanelTitle = title;
+  exportTextValue = text;
+  exportFilename = filename;
+  exportMime = mime;
+  showPanel("text");
+  document.querySelector(".export-textarea[aria-label='导出内容']").hidden = false;
+  document.querySelector(".export-textarea[aria-label='导出内容']").value = text;
+  document.querySelector("#export-actions").hidden = false;
+  document.querySelector("#import-controls").hidden = true;
+  document.querySelector("#text-panel-copy").hidden = true;
   openSheet();
-  document.querySelector("#copy-text").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(text); showToast("已复制到剪贴板"); }
-    catch { document.querySelector(".export-textarea").select(); showToast("已选中全部，请手动复制"); }
-  });
-  document.querySelector("#download-text").addEventListener("click", () => {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type: mime }));
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(link.href);
-    showToast("文件已导出");
-  });
 }
 function exportBackup() {
   openTextView("导出完整备份", JSON.stringify(buildBackup(), null, 2), `简账备份-${dateKey(today)}.json`, "application/json");
 }
 function openImport() {
-  document.querySelector("#sheet-title").textContent = "导入备份";
-  document.querySelector("#entry-form").innerHTML = `<div class="export-content"><p class="settings-copy">粘贴备份 JSON 文本，或选择备份文件。导入将覆盖当前全部账单，建议先导出备份。</p><textarea class="export-textarea" id="import-text" placeholder='粘贴 {"app":"jianzhang", ...} 备份内容'></textarea><input type="file" id="import-file" accept=".json,application/json,text/plain" hidden /><div class="export-actions"><button type="button" class="settings-action" id="pick-file">选择文件</button><button type="button" class="settings-action primary" id="run-import">导入账单</button></div></div>`;
+  textPanelTitle = "导入备份";
+  showPanel("text");
+  document.querySelector(".export-textarea[aria-label='导出内容']").hidden = true;
+  document.querySelector("#export-actions").hidden = true;
+  document.querySelector("#import-controls").hidden = false;
+  document.querySelector("#text-panel-copy").hidden = false;
+  document.querySelector("#text-panel-copy").textContent = "粘贴备份 JSON 文本，或选择备份文件。导入将覆盖当前全部账单，建议先导出备份。";
+  document.querySelector("#import-text").value = "";
   openSheet();
-  document.querySelector("#pick-file").addEventListener("click", () => document.querySelector("#import-file").click());
-  document.querySelector("#import-file").addEventListener("change", event => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => { document.querySelector("#import-text").value = String(reader.result).replace(/^\uFEFF/, ""); };
-    reader.readAsText(file);
-  });
-  document.querySelector("#run-import").addEventListener("click", () => runImport(document.querySelector("#import-text").value));
 }
 function runImport(text) {
   let parsed;
@@ -502,19 +659,111 @@ function humanBytes(bytes) {
 }
 
 document.querySelector("#today-label").textContent = new Intl.DateTimeFormat("zh-CN", { weekday: "long", month: "long", day: "numeric" }).format(today);
-document.querySelector("#previous-month").addEventListener("click", () => { monthDate.setFullYear(monthDate.getFullYear(), monthDate.getMonth() - 1, 1); render(); });
-document.querySelector("#next-month").addEventListener("click", () => { if (monthKey(monthDate) < monthKey(today)) { monthDate.setFullYear(monthDate.getFullYear(), monthDate.getMonth() + 1, 1); render(); } });
-document.querySelectorAll(".nav-item").forEach(button => button.addEventListener("click", () => setTab(button.dataset.tab)));
-document.querySelector("#add-button").addEventListener("click", openEntrySheet);
-document.querySelector("#desktop-add").addEventListener("click", openEntrySheet);
+document.querySelector("#previous-month").addEventListener("click", () => {
+  monthDate.setFullYear(monthDate.getFullYear(), monthDate.getMonth() - 1, 1);
+  render({ animate: true, direction: "back" });
+});
+document.querySelector("#next-month").addEventListener("click", () => {
+  if (monthKey(monthDate) < monthKey(today)) {
+    monthDate.setFullYear(monthDate.getFullYear(), monthDate.getMonth() + 1, 1);
+    render({ animate: true, direction: "forward" });
+  }
+});
+document.querySelectorAll(".nav-item[data-tab]").forEach(button => button.addEventListener("click", () => setTab(button.dataset.tab)));
+document.querySelector("#add-button").addEventListener("click", () => openEntrySheet("expense"));
+document.querySelector("#desktop-add").addEventListener("click", () => openEntrySheet("expense"));
 document.querySelector("#settings-button").addEventListener("click", openSettings);
 document.querySelector("#close-sheet").addEventListener("click", closeSheet);
 document.querySelector("#sheet-backdrop").addEventListener("click", closeSheet);
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && !document.querySelector("#entry-sheet").hidden) closeSheet();
+bindEntryForm();
+
+document.querySelector("#export-backup").addEventListener("click", exportBackup);
+document.querySelector("#import-backup").addEventListener("click", openImport);
+document.querySelector("#export-data").addEventListener("click", exportCsv);
+document.querySelector("#clear-sample").addEventListener("click", () => {
+  if (!saveLedger(ledger.filter(item => !item.sample))) return;
+  render();
+  closeSheet();
+  showToast("示例账单已清除");
 });
-document.querySelectorAll(".type-option").forEach(button => button.addEventListener("click", () => setEntryType(button.dataset.type)));
-document.querySelector("#entry-form").addEventListener("submit", event => { event.preventDefault(); addRecord(new FormData(event.currentTarget)); });
+document.querySelector("#clear-all").addEventListener("click", () => {
+  if (!window.confirm("删除此设备上的全部账单？此操作无法撤销。")) return;
+  if (!saveLedger([])) return;
+  render();
+  closeSheet();
+  showToast("账单已全部删除");
+});
+document.querySelector("#copy-text").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(exportTextValue); showToast("已复制到剪贴板"); }
+  catch { document.querySelector(".export-textarea[aria-label='导出内容']").select(); showToast("已选中全部，请手动复制"); }
+});
+document.querySelector("#download-text").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([exportTextValue], { type: exportMime }));
+  link.download = exportFilename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+  showToast("文件已导出");
+});
+document.querySelector("#pick-file").addEventListener("click", () => document.querySelector("#import-file").click());
+document.querySelector("#import-file").addEventListener("change", event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { document.querySelector("#import-text").value = String(reader.result).replace(/^\uFEFF/, ""); };
+  reader.readAsText(file);
+});
+document.querySelector("#run-import").addEventListener("click", () => runImport(document.querySelector("#import-text").value));
+
+let dragStartY = null;
+const sheet = document.querySelector("#entry-sheet");
+const sheetGrab = document.querySelector("#sheet-grab");
+sheetGrab.addEventListener("pointerdown", event => {
+  dragStartY = event.clientY;
+  sheet.classList.add("dragging");
+});
+sheetGrab.addEventListener("pointermove", event => {
+  if (dragStartY === null) return;
+  const offset = Math.max(0, event.clientY - dragStartY);
+  sheet.style.transform = `translate(-50%, ${offset}px)`;
+  document.querySelector("#sheet-backdrop").style.opacity = String(Math.max(.2, 1 - offset / 280));
+});
+const finishSheetDrag = event => {
+  if (dragStartY === null) return;
+  const offset = event.clientY - dragStartY;
+  dragStartY = null;
+  sheet.classList.remove("dragging");
+  sheet.style.removeProperty("transform");
+  document.querySelector("#sheet-backdrop").style.removeProperty("opacity");
+  if (offset > 120) closeSheet();
+};
+sheetGrab.addEventListener("pointerup", finishSheetDrag);
+sheetGrab.addEventListener("pointercancel", finishSheetDrag);
+
+document.addEventListener("keydown", event => {
+  if (sheet.hidden) return;
+  if (event.key === "Escape") {
+    closeSheet();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const focusable = [...sheet.querySelectorAll("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])")].filter(node => !node.closest("[hidden]"));
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable.at(-1);
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+});
+
+let scrollFrame = 0;
+document.addEventListener("scroll", () => {
+  if (scrollFrame) return;
+  scrollFrame = requestAnimationFrame(() => {
+    document.querySelector(".topbar").classList.toggle("scrolled", window.scrollY > 8);
+    scrollFrame = 0;
+  });
+}, { passive: true });
+
 (async function init() {
   const restored = await restoreMirrorIfNeeded();
   ledger = loadLedger();

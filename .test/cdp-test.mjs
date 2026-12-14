@@ -128,15 +128,26 @@ async function main() {
   const recentRows = await evalJS("document.querySelectorAll('#screen .recent-list .transaction-row').length");
   check("recent list shows latest 5", recentRows === 5, `rows=${recentRows}`);
 
+  await evalJS(`document.querySelector('#screen [data-add-type="income"]').click()`);
+  await waitFor(`!document.querySelector('#entry-sheet').hidden`, 3000, "income shortcut opens entry sheet");
+  check("income shortcut selects income", await evalJS(`document.querySelector('.type-option[data-type="income"]').getAttribute('aria-pressed') === 'true'`));
+  await evalJS(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await waitFor(`document.querySelector('#entry-sheet').hidden`, 6000, "close shortcut test sheet");
+  await evalJS(`document.querySelector('#screen [data-add-type="expense"]').click()`);
+  await waitFor(`!document.querySelector('#entry-sheet').hidden`, 3000, "expense shortcut opens entry sheet");
+  check("expense shortcut selects expense", await evalJS(`document.querySelector('.type-option[data-type="expense"]').getAttribute('aria-pressed') === 'true'`));
+  await evalJS(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await waitFor(`document.querySelector('#entry-sheet').hidden`, 6000, "close expense shortcut test sheet");
+
   // ---- add expense ----
   await evalJS(`document.querySelector('#add-button').click()`);
   await waitFor(`!document.querySelector('#entry-sheet').hidden`, 3000, "entry sheet opens");
   await evalJS(`
-    const amount = document.querySelector('#amount-input');
-    amount.value = '12.34';
+    for (const key of ['1', '2', '.', '3', '4']) [...document.querySelectorAll('#entry-form [data-key]')].find(button => button.dataset.key === key).click();
     document.querySelector('.category-option[data-category="交通"]').click();
-    document.querySelector('#entry-form').requestSubmit();
   `);
+  check("numeric keypad enters decimal amount", await evalJS(`document.querySelector('#amount-input').value === '12.34'`));
+  await evalJS(`document.querySelector('#entry-form').requestSubmit()`);
   await waitFor(`JSON.parse(localStorage.getItem('jianzhang-ledger-v1')).length === 67`, 3000, "expense saved");
   const savedRecord = await evalJS(`(() => { const l = JSON.parse(localStorage.getItem('jianzhang-ledger-v1')); return l[0]; })()`);
   check("expense record persisted correctly", savedRecord.amount === 12.34 && savedRecord.category === "交通" && savedRecord.type === "expense" && !!savedRecord.id && !!savedRecord.createdAt, JSON.stringify(savedRecord).slice(0, 120));
@@ -150,11 +161,13 @@ async function main() {
   await evalJS(`
     document.querySelector('.type-option[data-type="income"]').click();
     document.querySelector('#amount-input').value = '1000';
+    document.querySelector('#note-input').value = '奖金';
     document.querySelector('#entry-form').requestSubmit();
   `);
   await waitFor(`JSON.parse(localStorage.getItem('jianzhang-ledger-v1')).length === 68`, 3000, "income saved");
   const incomeRecord = await evalJS(`(() => { const l = JSON.parse(localStorage.getItem('jianzhang-ledger-v1')); return l.find(i => i.type === 'income' && i.amount === 1000); })()`);
   check("income record persisted (no category, today's date)", !!incomeRecord && incomeRecord.category === "" && incomeRecord.date === new Date().toISOString().slice(0, 10), JSON.stringify(incomeRecord).slice(0, 120));
+  check("income note is retained", incomeRecord?.note === "奖金", incomeRecord?.note ?? "missing");
 
   // ---- transactions tab + filters ----
   await evalJS(`document.querySelector('.bottom-nav .nav-item[data-tab="transactions"]').click()`);
@@ -177,6 +190,13 @@ async function main() {
 
   // ---- delete + undo ----
   const beforeDel = await evalJS(`JSON.parse(localStorage.getItem('jianzhang-ledger-v1')).length`);
+  await evalJS(`(() => {
+    const row = document.querySelector('#screen .transaction-row');
+    row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 220, clientY: 80 }));
+    row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 130, clientY: 82 }));
+    row.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 130, clientY: 82 }));
+  })()`);
+  check("left swipe reveals delete action", await evalJS(`document.querySelector('#screen .transaction-row').classList.contains('revealed')`));
   await evalJS(`document.querySelector('#screen .delete-button').click()`);
   await waitFor(`JSON.parse(localStorage.getItem('jianzhang-ledger-v1')).length === ${beforeDel - 1}`, 3000, "delete persists");
   check("delete toast offers undo", (await evalJS(`document.querySelector('#toast').textContent`)).includes("撤销"));
@@ -223,6 +243,7 @@ async function main() {
   await waitFor(`!document.querySelector('#entry-sheet').hidden && document.querySelector('#export-data')`, 3000, "settings sheet opens");
   check("settings heading", (await evalJS(`document.querySelector('#sheet-title').textContent`)) === "数据与设置");
   check("settings shows storage usage", (await evalJS(`document.querySelector('.settings-copy').textContent`)).includes("已用"));
+  check("settings shows app version", (await evalJS(`document.querySelector('#settings-panel').textContent`)).includes("2.0.0"));
   await evalJS(`document.querySelector('#export-data').click()`);
   await sleep(300);
   const csvText = (await evalJS(`document.querySelector('.export-textarea').value`)).replace(/\r\n/g, "\n");
@@ -329,6 +350,17 @@ async function main() {
   await waitFor(`document.querySelector('#entry-sheet').hidden`, 6000, "backdrop closes sheet");
   check("backdrop click closes sheet", true);
 
+  await evalJS(`document.querySelector('#add-button').click()`);
+  await waitFor(`!document.querySelector('#entry-sheet').hidden`, 3000, "sheet opens for drag test");
+  await evalJS(`(() => {
+    const grab = document.querySelector('#sheet-grab');
+    grab.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientY: 100 }));
+    grab.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientY: 260 }));
+    grab.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientY: 260 }));
+  })()`);
+  await waitFor(`document.querySelector('#entry-sheet').hidden`, 6000, "drag closes sheet");
+  check("sheet closes on downward drag", true);
+
   // ---- reseed samples for screenshots ----
   await evalJS(`new Promise(res => { const req = indexedDB.deleteDatabase('jianzhang-backup'); req.onsuccess = () => res(true); req.onerror = () => res(true); req.onblocked = () => res(true); })`);
   await evalJS(`localStorage.removeItem('jianzhang-ledger-v1'); location.reload()`);
@@ -376,7 +408,7 @@ async function main() {
     const summary = document.querySelector('#screen .summary').getBoundingClientRect();
     const cats = document.querySelector('#screen .section[aria-label="支出分类"]').getBoundingClientRect();
     const points = [...document.querySelectorAll('.trend-point')].map(p => p.offsetHeight);
-    const polylines = [...document.querySelectorAll('.trend-line')].map(l => (l.getAttribute("points").trim().split(" ").length));
+    const polylines = [...document.querySelectorAll('.trend-line')].map(l => l.getAttribute("data-points"));
     const overflowSel = ['#screen .summary', '#screen .comparison', '.chart-wrap', '.trend-chart', '#screen .recent-list', '#screen .category-list', '.day-group', '.month-row']
       .filter(sel => { const el = document.querySelector(sel); return el && el.scrollWidth > el.clientWidth + 1; });
     return {
@@ -424,6 +456,39 @@ async function main() {
   check("mobile: no clipped text containers", mobileLayout.overflowSel.length === 0, mobileLayout.overflowSel.join(","));
   await cdp.send("Emulation.clearDeviceMetricsOverride");
   await sleep(300);
+
+  // ---- P60 viewport ----
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 406, height: 915, deviceScaleFactor: 3, mobile: true });
+  await sleep(300);
+  await evalJS(`document.querySelector('.bottom-nav .nav-item[data-tab="overview"]').click()`);
+  await sleep(200);
+  const p60Layout = await evalJS(`(() => {
+    const de = document.documentElement;
+    const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+    return { overflowX: de.scrollWidth - de.clientWidth, navVisible: nav.top < innerHeight && nav.bottom > 0 };
+  })()`);
+  check("P60 406x915 has no horizontal overflow", p60Layout.overflowX <= 0, `overflowX=${p60Layout.overflowX}`);
+  check("P60 bottom navigation stays in viewport", p60Layout.navVisible);
+  await shot("p60-overview", false);
+  await evalJS(`document.querySelector('.bottom-nav .nav-item[data-tab="transactions"]').click()`);
+  await sleep(200);
+  await shot("p60-transactions", false);
+  await evalJS(`document.querySelector('#add-button').click()`);
+  await waitFor(`!document.querySelector('#entry-sheet').hidden`, 3000, "P60 entry sheet opens");
+  await sleep(300);
+  await shot("p60-entry-sheet", false);
+  await evalJS(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await waitFor(`document.querySelector('#entry-sheet').hidden`, 6000, "close P60 entry sheet");
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+  await sleep(300);
+
+  // ---- compact mobile viewport ----
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
+  await sleep(250);
+  const compactOverflow = await evalJS(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+  check("360x800 has no horizontal overflow", compactOverflow <= 0, `overflowX=${compactOverflow}`);
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+  await sleep(250);
 
   // ---- simulated data loss: auto-restore from IndexedDB mirror ----
   const beforeLoss = await evalJS(`JSON.parse(localStorage.getItem('jianzhang-ledger-v1')).length`);
