@@ -118,13 +118,13 @@ async function main() {
              income: rs.filter(i => i.type === 'income').reduce((s, i) => s + i.amount, 0) };
   })()`);
   const mainAmount = await evalJS("document.querySelector('#screen .summary .main-amount').textContent");
-  check("overview expense matches data", mainAmount === `￥${monthRecords.expense.toFixed(2)}`, `${mainAmount} vs ${monthRecords.expense}`);
+  check("overview expense matches data", mainAmount === `￥${monthRecords.expense.toFixed(1)}`, `${mainAmount} vs ${monthRecords.expense}`);
   const metricIncome = await evalJS("document.querySelector('#screen .comparison .metric-value').textContent");
-  check("overview income matches data", metricIncome === `￥${monthRecords.income.toFixed(2)}`, `${metricIncome} vs ${monthRecords.income}`);
+  check("overview income matches data", metricIncome === `￥${monthRecords.income.toFixed(1)}`, `${metricIncome} vs ${monthRecords.income}`);
   const balance = await evalJS("document.querySelectorAll('#screen .comparison .metric-value')[1].textContent");
-  check("overview balance matches data", balance === `￥${(monthRecords.income - monthRecords.expense).toFixed(2)}`, balance);
+  check("overview balance matches data", balance === `￥${(monthRecords.income - monthRecords.expense).toFixed(1)}`, balance);
   check("trend chart has 6 months", (await evalJS("document.querySelectorAll('#screen .trend-month').length")) === 6);
-  check("category list has 4 rows", (await evalJS("document.querySelectorAll('#screen .category-item').length")) === 4);
+  check("category list has 5 rows", (await evalJS("document.querySelectorAll('#screen .category-item').length")) === 5);
   const recentRows = await evalJS("document.querySelectorAll('#screen .recent-list .transaction-row').length");
   check("recent list shows latest 5", recentRows === 5, `rows=${recentRows}`);
 
@@ -174,7 +174,7 @@ async function main() {
   await waitFor(`document.querySelector('#screen').classList.contains('transactions-view')`, 3000, "transactions view");
   check("transactions heading", (await evalJS(`document.querySelector('#page-heading').textContent`)) === "账单明细");
   const chipCount = await evalJS(`document.querySelectorAll('#screen .filter-chip').length`);
-  check("filter chips: 全部 + 4 categories + 收入", chipCount === 6, `chips=${chipCount}`);
+  check("filter chips: 全部 + 5 categories + 收入", chipCount === 7, `chips=${chipCount}`);
   await evalJS(`document.querySelector('#screen .filter-chip[data-filter="income"]').click()`);
   await sleep(150);
   const allIncome = await evalJS(`[...document.querySelectorAll('#screen .transaction-amount')].every(el => el.textContent.startsWith('+'))`);
@@ -243,7 +243,7 @@ async function main() {
   await waitFor(`!document.querySelector('#entry-sheet').hidden && document.querySelector('#export-data')`, 3000, "settings sheet opens");
   check("settings heading", (await evalJS(`document.querySelector('#sheet-title').textContent`)) === "数据与设置");
   check("settings shows storage usage", (await evalJS(`document.querySelector('.settings-copy').textContent`)).includes("已用"));
-  check("settings shows app version", (await evalJS(`document.querySelector('#settings-panel').textContent`)).includes("2.0.0"));
+  check("settings shows app version", (await evalJS(`document.querySelector('#settings-panel').textContent`)).includes("2.3.0"));
   await evalJS(`document.querySelector('#export-data').click()`);
   await sleep(300);
   const csvText = (await evalJS(`document.querySelector('.export-textarea').value`)).replace(/\r\n/g, "\n");
@@ -323,7 +323,7 @@ async function main() {
   await evalJS(`document.querySelector('.header-tabs .nav-item[data-tab="overview"]').click()`);
   await sleep(200);
   const negativeBalance = await evalJS(`document.querySelectorAll('#screen .comparison .metric-value')[1].textContent`);
-  check("negative balance shows minus + thousand separators", negativeBalance === "-￥2,088.88", negativeBalance);
+  check("negative balance shows minus + thousand separators", negativeBalance === "-￥2,088.9", negativeBalance);
 
   // ---- desktop header tabs ----
   await evalJS(`document.querySelector('.header-tabs .nav-item[data-tab="overview"]').click()`);

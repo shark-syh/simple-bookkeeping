@@ -110,6 +110,14 @@
 
         <div id="settings-panel" class="settings-content" hidden>
           <p class="settings-copy"></p>
+          <div class="settings-group" id="autobook-group" hidden>
+            <button type="button" class="settings-action" id="open-autobook-settings"><span class="settings-label">微信支付自动记账</span><span class="settings-value" id="autobook-status">检测中 ›</span></button>
+            <button type="button" class="settings-action" id="autobook-keepalive"><span class="settings-label">后台常驻运行</span><span class="settings-value" id="autobook-keepalive-status">未开启 ›</span></button>
+            <button type="button" class="settings-action" id="autobook-test"><span class="settings-label">测试通知联通</span><span class="settings-value" id="autobook-test-status">发一次通知 ›</span></button>
+            <button type="button" class="settings-action" id="autobook-diagnostics"><span class="settings-label">自动记账诊断</span><span class="settings-value">查看报告 ›</span></button>
+          </div>
+          <p class="settings-hint" id="autobook-test-result" role="status" aria-live="polite" hidden></p>
+          <p class="settings-hint" id="autobook-hint" hidden></p>
           <div class="settings-group">
             <button type="button" class="settings-action" id="export-backup">导出完整备份 (JSON)<span aria-hidden="true">›</span></button>
             <button type="button" class="settings-action" id="import-backup">导入备份<span aria-hidden="true">›</span></button>
@@ -119,7 +127,7 @@
             <button type="button" class="settings-action" id="clear-sample">清除示例账单<span aria-hidden="true">›</span></button>
             <button type="button" class="settings-action danger" id="clear-all">删除全部账单<span aria-hidden="true">›</span></button>
           </div>
-          <div class="settings-about"><span>简账 2.0.0</span><span>本地存储 · 自动镜像备份</span></div>
+          <div class="settings-about"><span>简账 2.4.0</span><span>本地存储 · 自动镜像备份</span></div>
         </div>
 
         <div id="text-panel" class="export-content" hidden>

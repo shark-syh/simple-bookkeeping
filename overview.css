@@ -75,6 +75,7 @@
 .category-symbol.shopping { background: var(--blue-soft); color: var(--blue); }
 .category-symbol.transport { background: var(--brand-soft); color: var(--brand); }
 .category-symbol.leisure { background: var(--amber-soft); color: var(--amber); }
+.category-symbol.other { background: var(--surface-2); color: var(--muted); }
 .category-info { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 5px; }
 .category-topline { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 4px; }
 .category-name { overflow: hidden; color: var(--ink-2); font-size: 12px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
@@ -86,6 +87,7 @@
 .category-item.shopping .category-progress { background: var(--blue); }
 .category-item.transport .category-progress { background: var(--brand); }
 .category-item.leisure .category-progress { background: #c98a35; }
+.category-item.other .category-progress { background: var(--muted); }
 
 .section[aria-label="收支趋势"], .section[aria-label="最近账单"] { padding: 17px 18px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-1); }
 .section[aria-label="收支趋势"] { grid-area: trend; }
@@ -102,6 +104,7 @@
 .transaction-symbol.shopping { background: var(--blue-soft); color: var(--blue); }
 .transaction-symbol.transport { background: var(--brand-soft); color: var(--brand); }
 .transaction-symbol.leisure { background: var(--amber-soft); color: var(--amber); }
+.transaction-symbol.other { background: var(--surface-2); color: var(--muted); }
 .transaction-symbol .category-icon { width: 19px; height: 19px; }
 .transaction-copy { min-width: 0; }
 .transaction-name { overflow: hidden; color: var(--ink-2); font-size: 13px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
@@ -140,10 +143,18 @@
 
 .settings-content { display: grid; gap: 13px; padding: 3px 0 8px; }
 .settings-copy { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.7; }
+.settings-hint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
 .settings-group { overflow: hidden; padding: 0 13px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
 .settings-action { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: space-between; gap: 10px; padding: 0; border: 0; background: transparent; color: var(--ink-2); text-align: left; font-size: 13px; }
 .settings-group .settings-action + .settings-action { border-top: 1px solid var(--line); }
 .settings-action > span { color: #9aa49e; font-size: 20px; line-height: 1; }
+.settings-action .settings-label { color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+.settings-action .settings-value { color: #9aa49e; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.settings-group[hidden], .settings-hint[hidden] { display: none; }
+.settings-action:disabled { opacity: .55; }
+#autobook-test-result { margin-top: -4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-2); }
+#autobook-test-result[data-state="success"] { border-color: transparent; background: var(--brand-soft); color: var(--brand); }
+#autobook-test-result[data-state="error"] { border-color: transparent; background: var(--expense-soft); color: var(--expense); }
 .settings-action.danger { color: var(--expense); }
 .settings-about { display: flex; justify-content: space-between; gap: 10px; padding: 2px 2px 0; color: var(--muted); font-size: 11px; }
 .export-content { display: grid; gap: 10px; padding-bottom: 8px; }

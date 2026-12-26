@@ -1,5 +1,8 @@
 # 测试临时文件（Chrome 用户数据目录、日志等）
 .test/chrome-profile/
+.test/edge-profile-*/
+.test/*-result.txt
+.test/diag-*.txt
 
 # 依赖与构建产物
 node_modules/

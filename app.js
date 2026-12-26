@@ -1,14 +1,14 @@
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.4.0";
 const STORAGE_KEY = "jianzhang-ledger-v1";
 const MIRROR_KEY = "ledger-mirror";
 const today = new Date();
-const expenseCategories = ["餐饮", "购物", "交通", "娱乐"];
+const expenseCategories = ["餐饮", "购物", "交通", "娱乐", "其他"];
 function categoryIcon(category) {
   const symbols = { 餐饮: "utensils", 购物: "shopping-bag", 交通: "bus-front", 娱乐: "gamepad", 收入: "income" };
   const symbol = Object.prototype.hasOwnProperty.call(symbols, category) ? symbols[category] : "history";
   return `<svg class="category-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#icon-${symbol}"></use></svg>`;
 }
-const categoryTones = { 餐饮: "food", 购物: "shopping", 交通: "transport", 娱乐: "leisure" };
+const categoryTones = { 餐饮: "food", 购物: "shopping", 交通: "transport", 娱乐: "leisure", 其他: "other" };
 const screen = document.querySelector("#screen");
 const monthDate = new Date(today.getFullYear(), today.getMonth(), 1);
 let activeTab = "overview";
@@ -28,7 +28,13 @@ let exportMime = "text/plain;charset=utf-8";
 function monthKey(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`; }
 function dateKey(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function shiftMonth(date, amount) { return new Date(date.getFullYear(), date.getMonth() + amount, 1); }
-function formatMoney(amount, decimals = 2) {
+function formatMoney(amount, decimals = 1) {
+  const cents = Math.round(Number(amount) * 100);
+  if (decimals === 1 && Number.isSafeInteger(cents)) {
+    const sign = cents < 0 ? "-" : "";
+    const tenths = Math.floor((Math.abs(cents) + 5) / 10);
+    return `${sign}${Math.floor(tenths / 10).toLocaleString("zh-CN")}.${tenths % 10}`;
+  }
   return new Intl.NumberFormat("zh-CN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(amount);
 }
 function money(amount) {
@@ -147,8 +153,12 @@ function saveLedger(next = ledger) {
 }
 
 function monthRecords(date) { const key = monthKey(date); return ledger.filter(item => item.date.slice(0, 7) === key); }
+function centsOf(item) {
+  if (Number.isSafeInteger(Number(item.amountFen))) return Number(item.amountFen);
+  return Math.round(Number(item.amount) * 100);
+}
 function totalFor(records, type) {
-  const cents = records.reduce((sum, item) => sum + (item.type === type ? Math.round(item.amount * 100) : 0), 0);
+  const cents = records.reduce((sum, item) => sum + (item.type === type ? centsOf(item) : 0), 0);
   return cents / 100;
 }
 function byDateDescending(records) { return [...records].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt ?? "").localeCompare(a.createdAt ?? "")); }
@@ -300,7 +310,7 @@ function renderChart(selectedMonth) {
   const values = dates.map(date => {
     const records = monthRecords(date);
     const balanceCents = records.reduce((sum, item) => {
-      const cents = Math.round(Number(item.amount) * 100);
+      const cents = centsOf(item);
       return sum + (item.type === "income" ? cents : -cents);
     }, 0);
     return { date, balance: balanceCents / 100 };
@@ -312,7 +322,7 @@ function renderChart(selectedMonth) {
   let niceStep = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10) * magnitude;
   if (niceStep < 1) niceStep = Math.ceil(niceStep * 100 - Number.EPSILON) / 100;
   const ceiling = niceStep * 2;
-  const axisFormatter = new Intl.NumberFormat("zh-CN", { notation: ceiling >= 10000 ? "compact" : "standard", maximumFractionDigits: 2 });
+  const axisFormatter = new Intl.NumberFormat("zh-CN", { notation: ceiling >= 10000 ? "compact" : "standard", maximumFractionDigits: 1 });
   const axisValue = value => value > 0 ? `+${axisFormatter.format(value)}` : value < 0 ? `−${axisFormatter.format(Math.abs(value))}` : "0";
   const ticks = Array.from({ length: 5 }, (_, index) => ({ value: ceiling - niceStep * index, position: index * 25 }));
   const labels = ticks.map(tick => `<span class="trend-y-label" style="--tick-position:${tick.position}%">${axisValue(tick.value)}</span>`).join("");
@@ -335,7 +345,7 @@ function categoriesSummary(records) {
   for (const item of records) {
     if (!expenseCategories.includes(item.category)) continue;
     const entry = grouped.get(item.category) ?? { cents: 0, count: 0 };
-    entry.cents += Math.round(Number(item.amount) * 100);
+    entry.cents += centsOf(item);
     entry.count += 1;
     grouped.set(item.category, entry);
   }
@@ -516,7 +526,8 @@ function addRecord(formData) {
     requestAnimationFrame(() => button.classList.add("shake"));
     return;
   }
-  const record = { id: uid(), type: activeType, amount: Math.round(amount * 100) / 100, category: activeType === "income" ? "" : selectedCategory, date, note: String(formData.get("note") ?? "").trim(), createdAt: new Date().toISOString() };
+  const amountFen = Math.round(amount * 100);
+  const record = { id: uid(), type: activeType, amount: amountFen / 100, amountFen, category: activeType === "income" ? "" : selectedCategory, date, note: String(formData.get("note") ?? "").trim(), createdAt: new Date().toISOString() };
   if (!saveLedger([record, ...ledger])) return;
   monthDate.setFullYear(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, 1);
   closeSheet();
@@ -599,16 +610,22 @@ function parseBackup(text) {
   try { data = JSON.parse(text); } catch { throw new Error("不是有效的 JSON 文本"); }
   const records = Array.isArray(data) ? data : data?.records;
   if (!Array.isArray(records)) throw new Error("备份内容缺少账单记录");
-  const valid = records.filter(item => item && typeof item === "object" && typeof item.id === "string" && (item.type === "expense" || item.type === "income") && Number.isFinite(Number(item.amount)) && Number(item.amount) > 0 && typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date) && typeof (item.category ?? "") === "string" && typeof (item.note ?? "") === "string").map(item => ({
-    id: item.id,
-    type: item.type,
-    amount: Math.round(Number(item.amount) * 100) / 100,
-    category: item.type === "income" ? "" : item.category,
-    date: item.date,
-    note: String(item.note ?? ""),
-    createdAt: item.createdAt ?? new Date().toISOString(),
-    ...(item.sample === true ? { sample: true, sampleVersion: item.sampleVersion ?? 3 } : {})
-  }));
+  const valid = records.filter(item => item && typeof item === "object" && typeof item.id === "string" && (item.type === "expense" || item.type === "income") && Number.isFinite(Number(item.amount)) && Number(item.amount) > 0 && typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date) && typeof (item.category ?? "") === "string" && typeof (item.note ?? "") === "string").map(item => {
+    const explicitFen = Number(item.amountFen);
+    const amountFen = Number.isSafeInteger(explicitFen) && explicitFen > 0 ? explicitFen : Math.round(Number(item.amount) * 100);
+    return {
+      id: item.id,
+      type: item.type,
+      amount: amountFen / 100,
+      amountFen,
+      category: item.type === "income" ? "" : item.category,
+      date: item.date,
+      note: String(item.note ?? ""),
+      createdAt: item.createdAt ?? new Date().toISOString(),
+      ...(item.sample === true ? { sample: true, sampleVersion: item.sampleVersion ?? 3 } : {}),
+      ...(item.auto === true ? { auto: true, autoSource: item.autoSource, autoEventId: item.autoEventId, ...(item.autoKind ? { autoKind: item.autoKind } : {}) } : {})
+    };
+  });
   if (!valid.length) throw new Error("备份中没有有效的账单记录");
   return { records: valid, skipped: records.length - valid.length };
 }
@@ -657,6 +674,332 @@ function storageUsage() {
 function humanBytes(bytes) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
+
+/* ---- WeChat payment auto-bookkeeping (Android native plugin) ---- */
+const capacitorNative = window.Capacitor;
+const isNativePlatform = typeof capacitorNative?.isNativePlatform === "function"
+  ? capacitorNative.isNativePlatform()
+  : capacitorNative?.isNativePlatform === true;
+let autoBookPlugin = null;
+if (isNativePlatform) {
+  try {
+    autoBookPlugin = typeof capacitorNative.registerPlugin === "function"
+      ? capacitorNative.registerPlugin("AutoBook")
+      : capacitorNative.Plugins?.AutoBook ?? null;
+  } catch (error) {
+    console.info("AutoBook plugin is unavailable", error);
+  }
+}
+let autoBookStatus = null;
+let autoBookSyncTimer = 0;
+let autoBookSyncing = false;
+let autoBookTestRunning = false;
+let lastAutoBookStatusKey = "";
+const AUTO_BOOK_TEST_TIMEOUT_MS = 8000;
+const AUTO_BOOK_TEST_POLL_MS = 200;
+
+function autoBookDiag(tag, message) {
+  const text = typeof message === "string" ? message : JSON.stringify(message);
+  console.info(`[AutoBookDiag:${tag}]`, text);
+  if (!autoBookPlugin || typeof autoBookPlugin.logDiagnostic !== "function") return Promise.resolve();
+  try {
+    return Promise.resolve(autoBookPlugin.logDiagnostic({ tag, message: text }))
+      .catch(error => console.warn("[AutoBookDiag] native log failed", error));
+  } catch (error) {
+    console.warn("[AutoBookDiag] native log failed", error);
+    return Promise.resolve();
+  }
+}
+
+function autoBookErrorText(error) {
+  if (!error) return "unknown error";
+  const code = typeof error.code === "string" && error.code ? `${error.code}: ` : "";
+  return `${code}${typeof error.message === "string" ? error.message : String(error)}`;
+}
+
+function setAutoBookVisible(visible) {
+  const group = document.querySelector("#autobook-group");
+  const hint = document.querySelector("#autobook-hint");
+  if (group) group.hidden = !visible;
+  if (hint) hint.hidden = !visible;
+}
+
+async function refreshAutoBookStatus() {
+  if (!autoBookPlugin) return;
+  const statusNode = document.querySelector("#autobook-status");
+  const keepNode = document.querySelector("#autobook-keepalive-status");
+  const hintNode = document.querySelector("#autobook-hint");
+  try {
+    const status = await autoBookPlugin.getStatus();
+    autoBookStatus = status;
+    const statusKey = `${status.granted === true}|${status.connected === true}|${status.pending ?? 0}|${status.keepAlive === true}`;
+    if (statusKey !== lastAutoBookStatusKey) {
+      lastAutoBookStatusKey = statusKey;
+      autoBookDiag("STATUS", `granted=${status.granted === true} connected=${status.connected === true} pending=${status.pending ?? 0} keepAlive=${status.keepAlive === true} supported=${status.supported}`);
+    }
+    if (statusNode) {
+      if (!status.granted) statusNode.textContent = "未开启 ›";
+      else if (!status.connected) statusNode.textContent = "已授权，待连接 ›";
+      else statusNode.textContent = status.pending > 0 ? `已连接 · ${status.pending}笔待入账 ›` : "已连接 ›";
+    }
+    if (keepNode) keepNode.textContent = status.keepAlive ? "已开启 ›" : "未开启 ›";
+    if (hintNode) {
+      if (!status.granted) {
+        hintNode.textContent = "点击上方按钮，在系统“通知使用权”中开启简账。开启后，微信支付和微信收款通知会自动记一笔。";
+      } else if (!status.connected) {
+        hintNode.textContent = "已授权，系统正在连接监听服务。若长时间未连接，请重新打开简账或检查系统设置。";
+      } else if (!status.keepAlive) {
+        hintNode.textContent = "监听已连接。华为手机建议开启“后台常驻运行”，并在应用启动管理中允许简账后台活动。";
+      } else {
+        hintNode.textContent = "监听与后台常驻已开启。请保持微信支付/收款助手通知可见，不要隐藏通知内容。";
+      }
+    }
+  } catch (error) {
+    if (statusNode) statusNode.textContent = "状态未知 ›";
+    console.warn("Could not read auto-bookkeeping status", error);
+    autoBookDiag("ERROR", `getStatus failed: ${autoBookErrorText(error)}`);
+  }
+}
+
+async function ackAutoBookEvents(ids, when) {
+  if (!ids.length) return true;
+  try {
+    await autoBookPlugin.ack({ ids });
+    autoBookDiag("SYNC", `ack ok when=${when} ids=${ids.length}`);
+    return true;
+  } catch (error) {
+    autoBookDiag("ERROR", `ack failed when=${when} ids=${ids.length}: ${autoBookErrorText(error)}`);
+    return false;
+  }
+}
+
+async function syncAutoBook() {
+  if (!autoBookPlugin || autoBookSyncing) return 0;
+  autoBookSyncing = true;
+  try {
+    const result = await autoBookPlugin.getPending();
+    const events = Array.isArray(result?.events) ? result.events : [];
+    if (!events.length) return 0;
+    autoBookDiag("SYNC", `pending received events=${events.length} ledgerBefore=${ledger.length} kinds=${events.map(event => `${event?.direction ?? "?"}/${event?.kind ?? "?"}/${event?.amountFen ?? "?"}`).join(",")}`);
+    const known = new Set(ledger.map(item => item.autoEventId).filter(Boolean));
+    const records = [];
+    const ackIds = new Set();
+    for (const event of events) {
+      const eventId = typeof event?.eventId === "string" ? event.eventId : "";
+      if (!eventId) {
+        autoBookDiag("SYNC", "skip event without eventId");
+        continue;
+      }
+      if (known.has(eventId)) {
+        autoBookDiag("SYNC", `skip alreadySaved event=${eventId.slice(0, 12)}`);
+        ackIds.add(eventId);
+        continue;
+      }
+      const amountFen = Number(event.amountFen);
+      const timestamp = Number(event.timestamp);
+      const date = new Date(timestamp);
+      if (!Number.isSafeInteger(amountFen) || amountFen <= 0 || !Number.isFinite(timestamp) || Number.isNaN(date.getTime())) {
+        autoBookDiag("SYNC", `skip invalid event=${eventId.slice(0, 12)} amountFen=${amountFen} timestamp=${timestamp}`);
+        continue;
+      }
+      const refund = event.kind === "refund";
+      const direction = refund || event.direction === "income" ? "income" : "expense";
+      const note = refund ? "微信退款" : direction === "income" ? "微信收款" : "微信自动记账";
+      records.push({
+        id: uid(),
+        type: direction,
+        amount: amountFen / 100,
+        amountFen,
+        category: direction === "income" ? "" : "其他",
+        date: dateKey(date),
+        note,
+        createdAt: date.toISOString(),
+        auto: true,
+        autoSource: "wechat-notification",
+        autoEventId: eventId,
+        ...(refund ? { autoKind: "refund" } : {})
+      });
+      known.add(eventId);
+      ackIds.add(eventId);
+    }
+
+    const ids = [...ackIds];
+    if (!records.length) {
+      await ackAutoBookEvents(ids, "no-new-records");
+      return 0;
+    }
+    records.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const ledgerBefore = ledger.length;
+    if (!saveLedger([...records, ...ledger])) {
+      autoBookDiag("ERROR", `saveLedger failed records=${records.length}; events left pending for retry`);
+      return 0;
+    }
+    autoBookDiag("SYNC", `saveLedger ok records=${records.length} ledgerBefore=${ledgerBefore} ledgerAfter=${ledger.length} newRecords=${records.map(item => `${item.type}/${item.amountFen}`).join(",")}`);
+    await ackAutoBookEvents(ids, "afterSave");
+    render();
+    showToast(`已自动记账 ${records.length} 笔`);
+    return records.length;
+  } catch (error) {
+    console.warn("Auto-bookkeeping sync failed", error);
+    autoBookDiag("ERROR", `syncAutoBook failed: ${autoBookErrorText(error)}`);
+    return 0;
+  } finally {
+    autoBookSyncing = false;
+  }
+}
+
+function startAutoBookPolling() {
+  if (!autoBookPlugin || autoBookSyncTimer) return;
+  autoBookSyncTimer = window.setInterval(async () => {
+    const added = await syncAutoBook();
+    if (added) await refreshAutoBookStatus();
+  }, 2500);
+}
+
+async function initAutoBook() {
+  if (!autoBookPlugin) return;
+  setAutoBookVisible(true);
+  autoBookDiag("JS", `init version=${APP_VERSION} native=${isNativePlatform} platform=${typeof capacitorNative?.getPlatform === "function" ? capacitorNative.getPlatform() : "unknown"}`);
+  if (typeof autoBookPlugin.startDiagnosticServer === "function") {
+    try {
+      const server = await autoBookPlugin.startDiagnosticServer();
+      autoBookDiag("JS", `diagnostic server running=${server?.running === true} port=${server?.port ?? "?"}`);
+    } catch (error) {
+      autoBookDiag("ERROR", `startDiagnosticServer failed: ${autoBookErrorText(error)}`);
+    }
+  }
+  await refreshAutoBookStatus();
+  await syncAutoBook();
+  await refreshAutoBookStatus();
+  startAutoBookPolling();
+}
+
+function setAutoBookTestFeedback(status, message, state) {
+  const statusNode = document.querySelector("#autobook-test-status");
+  const resultNode = document.querySelector("#autobook-test-result");
+  if (statusNode) statusNode.textContent = status;
+  if (resultNode) {
+    resultNode.textContent = message;
+    resultNode.dataset.state = state;
+    resultNode.hidden = !message;
+  }
+}
+
+async function waitForConnectionTestResult(token, timeoutMs = AUTO_BOOK_TEST_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const result = await autoBookPlugin.getConnectionTestStatus({ token });
+    if (result?.valid === false) throw new Error("测试状态已失效，请重新点击测试。");
+    if (result?.detected === true) return result;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise(resolve => window.setTimeout(resolve, Math.min(AUTO_BOOK_TEST_POLL_MS, remaining)));
+  }
+  return null;
+}
+
+document.querySelector("#autobook-test")?.addEventListener("click", async event => {
+  if (!autoBookPlugin || autoBookTestRunning) return;
+  const button = event.currentTarget;
+  autoBookTestRunning = true;
+  button.disabled = true;
+  setAutoBookTestFeedback("发送中…", "正在发送一条本地测试通知，不会写入或修改账本。", "pending");
+  autoBookDiag("TEST", "button clicked");
+  try {
+    const started = await autoBookPlugin.startConnectionTest();
+    const token = typeof started?.token === "string" ? started.token : "";
+    if (!token) throw new Error("未能创建测试通知，请重试。");
+    autoBookDiag("TEST", `startConnectionTest returned tokenPrefix=${token.slice(0, 8)}`);
+    setAutoBookTestFeedback("等待检测…", "测试通知已发送，正在等待简账的监听服务回执…", "pending");
+    const result = await waitForConnectionTestResult(token);
+    if (result?.detected === true) {
+      const elapsed = Math.max(0, Math.round(Number(result.elapsedMs) || 0));
+      autoBookDiag("TEST", `detected elapsedMs=${elapsed}`);
+      setAutoBookTestFeedback(
+        "已检测到 ›",
+        `已检测到测试通知（${elapsed} 毫秒）：系统通知 → 简账监听服务连通。本次测试未写入账本。`,
+        "success"
+      );
+      showToast("已检测到测试通知");
+    } else {
+      autoBookDiag("TEST", "not detected within 8000ms");
+      setAutoBookTestFeedback(
+        "未检测到 ›",
+        "已发送测试通知，但 8 秒内没有收到监听服务回执。请确认通知使用权已开启、监听显示“已连接”，并检查系统是否允许简账发送通知。",
+        "error"
+      );
+      showToast("未检测到测试通知，请查看说明");
+    }
+  } catch (error) {
+    autoBookDiag("ERROR", `connection test failed: ${autoBookErrorText(error)}`);
+    const message = typeof error?.message === "string" && error.message.trim()
+      ? error.message.trim()
+      : "测试未完成，请重试。";
+    setAutoBookTestFeedback("测试未完成 ›", message, "error");
+    showToast("测试未完成，请查看说明");
+  } finally {
+    autoBookDiag("TEST", "button re-enabled");
+    autoBookTestRunning = false;
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#open-autobook-settings")?.addEventListener("click", async () => {
+  if (!autoBookPlugin) return;
+  autoBookDiag("JS", "open notification-listener settings");
+  try {
+    await autoBookPlugin.openSettings();
+    showToast("请在系统列表中开启“简账”的通知使用权");
+  } catch (error) {
+    autoBookDiag("ERROR", `openSettings failed: ${autoBookErrorText(error)}`);
+    showToast(error?.message || "无法打开系统设置");
+  }
+});
+
+document.querySelector("#autobook-keepalive")?.addEventListener("click", async () => {
+  if (!autoBookPlugin) return;
+  const enabled = !(autoBookStatus?.keepAlive === true);
+  autoBookDiag("KEEPALIVE", `button clicked targetEnabled=${enabled} current=${autoBookStatus?.keepAlive === true}`);
+  try {
+    const result = await autoBookPlugin.setKeepAlive({ enabled });
+    autoBookDiag("KEEPALIVE", `setKeepAlive resolved keepAlive=${result?.keepAlive === true}`);
+    showToast(enabled ? "已开启后台常驻" : "已关闭后台常驻");
+    window.setTimeout(() => {
+      refreshAutoBookStatus().then(() => autoBookDiag("KEEPALIVE", `after refresh running=${autoBookStatus?.keepAlive === true}`));
+    }, 400);
+  } catch (error) {
+    autoBookDiag("ERROR", `setKeepAlive failed: ${autoBookErrorText(error)}`);
+    showToast(typeof error?.message === "string" && error.message.trim() ? error.message : "设置失败，请重试");
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!autoBookPlugin || document.visibilityState !== "visible") return;
+  autoBookDiag("JS", "app became visible: sync + status refresh");
+  syncAutoBook().then(() => refreshAutoBookStatus()).catch(() => {});
+  startAutoBookPolling();
+});
+
+async function collectAutoBookDiagnostics() {
+  if (!autoBookPlugin) throw new Error("仅 Android 版支持自动记账诊断");
+  const result = await autoBookPlugin.getDiagnostics();
+  if (typeof result?.report !== "string") throw new Error("诊断报告格式无效");
+  return result.report;
+}
+
+async function showAutoBookDiagnostics() {
+  try {
+    await autoBookDiag("JS", `diagnostics requested version=${APP_VERSION}`);
+    const report = await collectAutoBookDiagnostics();
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    openTextView("自动记账诊断", report, `简账自动记账诊断-${stamp}.json`, "application/json");
+  } catch (error) {
+    await autoBookDiag("ERROR", `getDiagnostics failed: ${autoBookErrorText(error)}`);
+    showToast("读取诊断失败，请重试");
+  }
+}
+
+document.querySelector("#autobook-diagnostics")?.addEventListener("click", showAutoBookDiagnostics);
 
 document.querySelector("#today-label").textContent = new Intl.DateTimeFormat("zh-CN", { weekday: "long", month: "long", day: "numeric" }).format(today);
 document.querySelector("#previous-month").addEventListener("click", () => {
@@ -770,6 +1113,7 @@ document.addEventListener("scroll", () => {
   setEntryType("expense");
   render();
   if (restored) showToast("已从本地备份自动恢复数据");
+  initAutoBook();
 })();
 
 window.__jianzhang = {
@@ -777,6 +1121,10 @@ window.__jianzhang = {
   importBackupText: text => runImport(text),
   parseBackupText: text => { try { return { ok: true, ...parseBackup(text) }; } catch (error) { return { ok: false, error: error.message }; } },
   mirrorCount: () => idbGet(MIRROR_KEY).then(value => Array.isArray(value) ? value.length : null).catch(() => null),
+  syncAutoBook,
+  refreshAutoBookStatus,
+  waitForConnectionTestResult,
+  collectAutoBookDiagnostics,
   storageUsage
 };
 
